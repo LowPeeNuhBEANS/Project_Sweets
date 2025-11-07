@@ -1,0 +1,228 @@
+    <!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Admin Panel - Treatx' Pastries</title>
+    <link rel="stylesheet" href="pastry_business.css" />
+</head>
+<body>
+    <header>
+        <h1>Admin Panel - Treatx'</h1>
+        <nav>
+            <ul class="nav-links">
+                <li><a href="#view-orders">View Orders</a></li>
+                <li><a href="#manage-orders">Manage Orders</a></li>
+                <li><a href="logout.php" style="color: #ff4444;">Logout</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <section id="view-orders">
+        <h2>View Orders</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Order ID</th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Phone</th>
+                    <th>Address</th>
+                    <th>Pastry</th>
+                    <th>Quantity</th>
+                    <th>Pickup Date</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody id="order-list">
+                <!-- Orders will be populated here from the database -->
+            </tbody>
+        </table>
+    </section>
+
+    <section id="manage-orders">
+        <h2>Manage Orders</h2>
+        <form id="update-order-form">
+            <label for="order-id">Order ID:</label>
+            <input type="text" id="order-id" name="order-id" required />
+
+            <label for="order-status">Update Status:</label>
+            <select id="order-status" name="order-status" required>
+                <option value="Pending">Pending</option>
+                <option value="Completed">Completed</option>
+                <option value="Cancelled">Cancelled</option>
+            </select>
+
+            <button type="submit">Update Order</button>
+        </form>
+    </section>
+
+    <footer>
+        <p>&copy; 2024 Treatx' Pastries</p>
+    </footer>
+
+    <div id="server-status" style="display: none; padding: 10px; margin: 10px; border-radius: 4px; text-align: center;">
+        Server status: <span id="status-message">Checking...</span>
+        <button onclick="checkServerAndReload()" style="margin-left: 10px;">Retry Connection</button>
+    </div>
+
+    <script>
+        // Base URL for backend endpoints. When served over http(s) build absolute URLs.
+        const baseUrl = (function() {
+            if (window.location.protocol === 'file:') return null;
+            // Adjust this path if your project is not served from the webroot path shown here.
+            return window.location.origin + '/Project_Sweets-Ver1.8-DB-Test-Environment-main/';
+        })();
+
+        // Check server availability
+        async function checkServer() {
+            try {
+                if (!baseUrl) {
+                    throw new Error('Page must be accessed through a web server (http://localhost/...)');
+                }
+                const response = await fetch(baseUrl + 'health.php');
+                if (!response.ok) {
+                    throw new Error(`Server returned error: ${response.status}`);
+                }
+                const data = await response.json();
+                if (data.status !== 'ok') {
+                    throw new Error(data.message || 'Database connection failed');
+                }
+                return true;
+            } catch (error) {
+                console.error('Server check failed:', error);
+                return false;
+            }
+        }
+
+        function showServerStatus(isOnline, message) {
+            const statusDiv = document.getElementById('server-status');
+            const statusMessage = document.getElementById('status-message');
+            statusDiv.style.display = 'block';
+            statusDiv.style.backgroundColor = isOnline ? '#dff0d8' : '#f2dede';
+            statusDiv.style.color = isOnline ? '#3c763d' : '#a94442';
+            statusMessage.textContent = message;
+        }
+
+        async function checkServerAndReload() {
+            showServerStatus(false, 'Checking server connection...');
+            const isOnline = await checkServer();
+            if (isOnline) {
+                showServerStatus(true, 'Server is online. Reloading orders...');
+                setTimeout(() => {
+                    document.getElementById('server-status').style.display = 'none';
+                    fetchOrders();
+                }, 1000);
+            } else {
+                showServerStatus(false, 'Cannot connect to server. Please check if XAMPP/Apache is running.');
+            }
+        }
+
+        // Fetch and display orders
+        async function fetchOrders() {
+            if (!baseUrl) {
+                const orderList = document.getElementById('order-list');
+                orderList.innerHTML = '<tr><td colspan="9" style="color: #a00; text-align:center;">This page is opened from the file system. Please open it via your web server (for example: <code>http://localhost/Project_Sweets-Ver1.8-DB-Test-Environment-main/admin.html</code>).</td></tr>';
+                console.error('fetchOrders aborted: page is loaded using file://. Open this page using http://localhost/... via XAMPP/Apache.');
+                return;
+            }
+
+            try {
+                // Check server status first
+                if (!await checkServer()) {
+                    throw new Error('Cannot connect to server. Please check if XAMPP/Apache is running.');
+                }
+
+                const response = await fetch(baseUrl + 'get_orders.php');
+                if (!response.ok) {
+                    throw new Error(`Server returned error: ${response.status}`);
+                }
+                const orders = await response.json();
+                
+                const orderList = document.getElementById('order-list');
+                orderList.innerHTML = '';
+                
+                orders.forEach(order => {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td>${order.id}</td>
+                        <td>${order.name}</td>
+                        <td>${order.email}</td>
+                        <td>${order.phone || 'N/A'}</td>
+                        <td>${order.address}</td>
+                        <td>${order.pastry}</td>
+                        <td>${order.quantity}</td>
+                        <td>${order.pickup_date}</td>
+                        <td class="status-${order.status.toLowerCase()}">${order.status}</td>
+                    `;
+                    orderList.appendChild(row);
+                });
+            } catch (error) {
+                console.error('Error fetching orders:', error);
+                const orderList = document.getElementById('order-list');
+                orderList.innerHTML = `<tr><td colspan="9" style="color: #a00; text-align:center;">${error.message}</td></tr>`;
+                showServerStatus(false, error.message);
+            }
+        }
+
+        // Update order status
+        async function updateOrderStatus(orderId, status) {
+            try {
+                const formData = new FormData();
+                formData.append('order_id', orderId);
+                formData.append('status', status);
+                
+                if (!baseUrl) {
+                    alert('Cannot update order when page is opened from the file system. Open this page through your web server (http://localhost/...).');
+                    return;
+                }
+
+                const response = await fetch(baseUrl + 'update_order.php', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    alert('Order status updated successfully!');
+                    fetchOrders(); // Refresh the order list
+                } else {
+                    alert('Error: ' + result.message);
+                }
+            } catch (error) {
+                console.error('Error updating order:', error);
+                alert('Network error. Please try again.');
+            }
+        }
+
+        // Handle update form submission
+        document.getElementById('update-order-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const orderId = document.getElementById('order-id').value;
+            const status = document.getElementById('order-status').value;
+            
+            if (orderId && status) {
+                await updateOrderStatus(orderId, status);
+                e.target.reset();
+            } else {
+                alert('Please fill in all fields');
+            }
+        });
+
+        // Fetch orders on page load
+        document.addEventListener('DOMContentLoaded', async () => {
+            await checkServerAndReload();
+        });
+
+        // Auto-refresh orders every 30 seconds, but only if server is available
+        setInterval(async () => {
+            const isOnline = await checkServer();
+            if (isOnline) {
+                fetchOrders();
+            }
+        }, 30000);
+    </script>
+</body>
+</html>
